@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>7DTD スキルシミュレーター</title>
+  <style>
+    body { font-family: sans-serif; margin: 20px; }
+    .perk { margin: 8px 0; padding: 6px; border: 1px solid #ccc; border-radius: 6px; }
+    .perk span { margin-left: 6px; }
+    .level { font-weight: bold; margin-left: 4px; }
+    button { margin-left: 4px; }
+  </style>
+</head>
+<body>
+  <h1>7DTD スキルシミュレーター（日本語Wiki対応）</h1>
+  <p>Wiki（<a href="https://7daystodie.wiki.gg/wiki/Perks" target="_blank">Perksページ</a>）から最新データを読み込みます。</p>
+  <div id="status">⏳ 読み込み中...</div>
+  <div id="perks"></div>
+  <h2>合計ポイント: <span id="total">0</span></h2>
+
+  <script>
+  let totalPoints = 0;
+
+  async function loadPerks() {
+    try {
+      const res = await fetch("https://7daystodie.wiki.gg/api.php?action=parse&page=Perks&prop=text&format=json&origin=*");
+      if (!res.ok) throw new Error("Wiki取得失敗");
+
+      const json = await res.json();
+      const html = json.parse.text["*"]; 
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(html, "text/html");
+
+      const tables = doc.querySelectorAll("table");
+      let perks = [];
+
+      tables.forEach(table => {
+        const rows = table.querySelectorAll("tr");
+        if (rows.length > 1) {
+          const firstLink = table.querySelector("a[title]");
+          if (firstLink) {
+            const name = firstLink.textContent.trim();
+            let levels = [];
+
+            // 2行目以降がレベルごとのデータ
+            for (let i = 1; i < rows.length; i++) {
+              const cells = rows[i].querySelectorAll("td");
+              if (cells.length > 0) {
+                const costCell = cells[cells.length - 1];
+                const costText = costCell ? costCell.textContent.trim() : "?";
+                const cost = parseInt(costText) || 0;
+
+                levels.push({ level: i, cost });
+              }
+            }
+
+            if (levels.length > 0) {
+              perks.push({ name, levels });
+            }
+          }
+        }
+      });
+
+      document.getElementById("status").textContent = "✅ パーク一覧を読み込みました";
+      renderPerks(perks);
+    } catch (e) {
+      console.error(e);
+      document.getElementById("status").textContent = "❌ パーク一覧を取得できませんでした";
+    }
+  }
+
+  function renderPerks(perks) {
+    const container = document.getElementById("perks");
+    container.innerHTML = "";
+
+    perks.forEach(p => {
+      const div = document.createElement("div");
+      div.className = "perk";
+      div.dataset.max = p.levels.length;
+      div.dataset.costs = JSON.stringify(p.levels.map(l => l.cost));
+
+      div.innerHTML = `
+        <strong>${p.name}</strong>
+        （最大Lv: ${p.levels.length}）
+        <button onclick="changeLevel(this, 1)">＋</button>
+        <button onclick="changeLevel(this, -1)">－</button>
+        <span class="level">0</span>
+      `;
+      container.appendChild(div);
+    });
+  }
+
+  function changeLevel(btn, delta) {
+    const perkDiv = btn.parentNode;
+    const levelSpan = perkDiv.querySelector(".level");
+    let level = parseInt(levelSpan.textContent);
+    const maxLevel = parseInt(perkDiv.dataset.max);
+    const costs = JSON.parse(perkDiv.dataset.costs);
+
+    if (delta > 0 && level < maxLevel) {
+      // 次のレベルに必要なコストを加算
+      const cost = costs[level]; // 0-indexなので現在のレベルが次のコスト
+      totalPoints += cost;
+      level++;
+    } else if (delta < 0 && level > 0) {
+      // 現在のレベルのコストを減算
+      const cost = costs[level - 1];
+      totalPoints -= cost;
+      if (totalPoints < 0) totalPoints = 0;
+      level--;
+    }
+
+    levelSpan.textContent = level;
+    document.getElementById("total").textContent = totalPoints;
+  }
+
+  loadPerks();
+  </script>
+</body>
+</html>
